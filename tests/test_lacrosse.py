@@ -156,6 +156,7 @@ class TestLacrosse(object):
             b"",
             b"[unrecognized firmware]\r\n",
             b"[LaCrosseITPlusReader.10.1s (RFM69CW f:868300 t:30)]\r\n",
+            b"\xff\n",
         ],
     )
     def test_open_warns_and_continues_if_readiness_is_unknown(self, caplog, response):
@@ -192,6 +193,26 @@ class TestLacrosse(object):
         assert serial_port.readline.call_count == 2
         serial_port.close.assert_not_called()
         assert not caplog.records
+
+    def test_open_skips_undecodable_lines_until_ready(self, caplog):
+        lacrosse = LaCrosse("/dev/ttyTEST", 115200)
+        serial_port = MagicMock()
+        lacrosse._serial = serial_port
+        serial_port.readline.side_effect = [
+            b"[LaCrosseITPlusReader.10.1s (RFM69CW f:868300 r:17241)]\xff\r\n",
+            b"[LaCrosseITPlusReader.10.1s (RFM69CW f:868300 t:30~7)]\r\n",
+        ]
+
+        with (
+            caplog.at_level(logging.DEBUG),
+            patch("pylacrosse.lacrosse.time.monotonic", side_effect=[0, 0, 1]),
+        ):
+            lacrosse.open()
+
+        assert serial_port.readline.call_count == 2
+        serial_port.close.assert_not_called()
+        assert "Skipping undecodable firmware probe line" in caplog.text
+        assert all(record.levelno < logging.WARNING for record in caplog.records)
 
     def test_open_closes_port_on_serial_error(self):
         lacrosse = LaCrosse("/dev/ttyTEST", 115200)
@@ -419,7 +440,29 @@ class TestLacrosse(object):
         assert info["rfm1togglemask"] == "7"
         assert serial_port.readline.call_count == 2
 
-    @pytest.mark.parametrize("response", [b"", b"[unrecognized firmware]\r\n"])
+    def test_get_info_skips_undecodable_lines_and_keeps_latest_report(self):
+        lacrosse = LaCrosse("/dev/ttyTEST", 115200)
+        serial_port = MagicMock()
+        lacrosse._serial = serial_port
+        serial_port.readline.side_effect = [
+            b"\xff\r\n",
+            b"[LaCrosseITPlusReader.10.1s (RFM69CW f:868300 r:17241)]\r\n",
+            b"\xff\r\n",
+            b"[LaCrosseITPlusReader.10.1s (RFM69CW f:868300 t:30~7)]\r\n",
+        ]
+
+        with patch(
+            "pylacrosse.lacrosse.time.monotonic", side_effect=[0, 0, 1, 2, 3, 5]
+        ):
+            info = lacrosse.get_info()
+
+        assert info["rfm1toggleinterval"] == "30"
+        assert info["rfm1togglemask"] == "7"
+        assert serial_port.readline.call_count == 4
+
+    @pytest.mark.parametrize(
+        "response", [b"", b"[unrecognized firmware]\r\n", b"\xff\n"]
+    )
     def test_get_info_raises_if_no_recognizable_report(self, response):
         lacrosse = LaCrosse("/dev/ttyTEST", 115200)
         lacrosse._serial = MagicMock()
