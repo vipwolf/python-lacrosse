@@ -149,7 +149,11 @@ class LaCrosse(object):
         latest_info = None
         while time.monotonic() < deadline:
             line = self._serial.readline()
-            line = line.decode("utf-8")
+            try:
+                line = line.decode("utf-8")
+            except UnicodeDecodeError as err:
+                _LOGGER.debug("Skipping undecodable firmware probe line: %s", err)
+                continue
 
             match = re_info.match(line)
             if match:
