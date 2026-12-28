@@ -33,7 +33,7 @@ classifiers = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/hthiery/python-lacrosse"
+Homepage = "https://github.com/vipwolf/python-lacrosse"
 
 [project.scripts]
 pylacrosse = "pylacrosse.cli_tool:main"
